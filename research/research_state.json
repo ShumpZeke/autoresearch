@@ -1,0 +1,113 @@
+{
+  "champion": {
+    "commit": "9ec8648",
+    "val_bpb": 1.320979,
+    "note": "paired-win over 5e60acb; includes FINAL_LR_FRAC 0.05 + scalar_lr 1.0 + all prior kept changes",
+    "steps": 545
+  },
+  "cumulative_gain_from_baseline": -0.04216,
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 3050 8GB",
+    "torch": "2.9.1+cu128",
+    "branch": "autoresearch/jul19",
+    "baseline_commit": "fe4680b",
+    "run_command": "uv run train.py > run.log 2>&1",
+    "wall_per_run_s": 500,
+    "same_config_noise_bpb": 4e-05,
+    "signal_threshold_bpb": 0.0002,
+    "methodology": "paired sequential A/B required for sub-0.005 deltas under variable load"
+  },
+  "confirmed_beneficial": [
+    "depth 8->6 at dim 384 (-0.038): right-sizing for ~18M-token budget",
+    "train context 256 with eval at 512 (-0.0024): halves attention cost, rotary+qknorm extrapolate 2x free",
+    "warmdown 0.65 (-0.0005), momentum ramp 150 (-0.0009), embedding LR 0.9 (-0.0004)"
+  ],
+  "confirmed_harmful": [
+    "removing value embeddings (+0.108): VEs are the most quality-dense params in the model",
+    "depth 4 (+0.059): capacity floor",
+    "T=128 training (+0.051): 4x extrapolation cliff + accum-4 overhead",
+    "ns_steps 3 (+0.019): polar-express is a tuned 5-stage sequence",
+    "head_dim 96 (+0.013): per-head capacity beats head count",
+    "matrix LR 0.06 (+0.0035), embedding LR 1.2 (+0.0042), warmdown 0.8 (+0.0014): all overshoots",
+    "external dataloader prefetch (+0.051): pinned-buffer async H2D corruption, family closed",
+    "fused QKV (+0.044): joint muon orthogonalization breaks updates, no speed gain",
+    "bigram logit shortcut: catastrophic at embedding LR (softcap saturation), neutral at head LR",
+    "16K batch even with sqrt-scaled LR (+0.003): batch axis closed at 32K",
+    "adam beta1 0.9 (+0.006): fast beta1 0.8 confirmed",
+    "tail EMA (+0.023): weight averaging and decay-to-zero are substitutes, not complements"
+  ],
+  "dose_response_maps": {
+    "depth (dim tied)": {
+      "4": 1.383836,
+      "6": "1.3209-1.3250 (lineage-dependent)",
+      "8": 1.363036
+    },
+    "train_seq_len": {
+      "128": 1.371536,
+      "256": 1.320876,
+      "512": 1.323239
+    },
+    "warmdown": {
+      "0.5": 1.323691,
+      "0.65": 1.323239,
+      "0.8": 1.324656
+    },
+    "embedding_lr": {
+      "0.6": "worse by 0.0004",
+      "0.9": "best",
+      "1.2": "worse by 0.0042"
+    },
+    "ve_count": {
+      "0": 1.433071,
+      "3": "best",
+      "6": 1.327049
+    }
+  },
+  "transferable_rules_draft": [
+    "On compute-starved GPUs (~40x below tuning hardware), model size must shrink ~2x but only ~2x: the capacity floor (depth 4) hurts more than the throughput ceiling (depth 8)",
+    "Token-conditioned embedding paths (VE) are the most compute-efficient quality parameters in eager mode: 9.4M params cost 3% step time but carry 0.11 bpb",
+    "Training context can be halved relative to eval context for free (rotary+qk-norm), but not quartered",
+    "Schedule constants tuned for step-count N must be rescaled when N shrinks: momentum ramp and warmdown fractions transfer as fractions-of-run, not absolute steps",
+    "Muon internals (5-stage polar express) do not tolerate truncation"
+  ],
+  "open_questions": [
+    "seq-len curriculum 128->256 (exp32 running)",
+    "scalar_lr / x0 init / softcap micro-knobs (readable only in fast conditions)",
+    "any remaining structural family beyond curriculum"
+  ],
+  "category_stats": {
+    "architecture/global-scale": {
+      "tried": 2,
+      "wins": 1
+    },
+    "architecture/context-length": {
+      "tried": 2,
+      "wins": 1
+    },
+    "architecture/value-embeddings": {
+      "tried": 2,
+      "wins": 0
+    },
+    "architecture/attention-heads": {
+      "tried": 1,
+      "wins": 0
+    },
+    "optimizer/learning-rate": {
+      "tried": 3,
+      "wins": 1
+    },
+    "optimizer/schedule": {
+      "tried": 3,
+      "wins": 2
+    },
+    "optimizer/batch-size": {
+      "tried": 1,
+      "wins": 0
+    },
+    "optimizer/muon-internals": {
+      "tried": 1,
+      "wins": 0
+    }
+  },
+  "strategy": "champion is a ~12-axis local optimum; alternating with SQUEEZE GGUF grid batches on CPU"
+}
